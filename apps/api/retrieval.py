@@ -7,7 +7,7 @@ from functools import lru_cache
 import numpy as np
 from pypdf import PdfReader
 from sklearn.feature_extraction.text import HashingVectorizer, TfidfVectorizer
-from sqlalchemy import select, text
+from sqlalchemy import bindparam, select, text
 
 from apps.api.config import settings
 from apps.api.models import Chunk, Document
@@ -93,7 +93,12 @@ def search(session, user: Principal, query: str, k=5, mode="hybrid") -> list[dic
     if not chunks:
         return []
     q_vector = embed([query])[0]
-    dense = np.array([np.dot(c.embedding, q_vector) for c in chunks])
+    if session.bind.dialect.name == "postgresql":
+        statement = text("SELECT id, 1 - (vector_embedding <=> CAST(:vector AS vector)) AS similarity FROM chunks WHERE document_id IN :ids ORDER BY vector_embedding <=> CAST(:vector AS vector)").bindparams(bindparam("ids", expanding=True))
+        scores = dict(session.execute(statement, {"vector": str(q_vector.tolist()), "ids": list(docs)}).all())
+        dense = np.array([scores.get(c.id) or 0 for c in chunks])
+    else:
+        dense = np.array([np.dot(c.embedding, q_vector) for c in chunks])
     # Both candidate lists are built exclusively from authorized, current versions.
     tfidf = TfidfVectorizer(stop_words="english", sublinear_tf=True)
     matrix = tfidf.fit_transform([c.text for c in chunks] + [query])

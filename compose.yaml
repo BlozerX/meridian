@@ -1,6 +1,6 @@
 services:
   db:
-    image: pgvector/pgvector:pg17
+    image: pgvector/pgvector:pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
     environment:
       POSTGRES_DB: meridian
       POSTGRES_USER: meridian
@@ -16,6 +16,8 @@ services:
     command: ["python", "-m", "scripts.bootstrap"]
     environment: &api_environment
       DATABASE_URL: postgresql+psycopg://meridian:${POSTGRES_PASSWORD}@db:5432/meridian
+      READONLY_DATABASE_URL: postgresql+psycopg://meridian_reader:${READONLY_PASSWORD}@db:5432/meridian
+      READONLY_PASSWORD: ${READONLY_PASSWORD:?Run python -m scripts.configure}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       DEMO_PASSWORD: ${DEMO_PASSWORD:?Set DEMO_PASSWORD}
       LLM_PROVIDER: deterministic

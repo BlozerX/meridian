@@ -4,14 +4,19 @@ import time
 
 import sqlglot
 from sqlglot import exp
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.orm import sessionmaker
 
 from apps.api.models import Delivery, Inventory, Product, Return, Sale, Store, Supplier
 from apps.api.security import Principal
+from apps.api.config import settings
+from apps.api.models import make_engine
+
+ReadSession = sessionmaker(make_engine(settings().readonly_database_url)) if settings().readonly_database_url else None
 
 TABLES = {m.__tablename__: m for m in [Sale, Inventory, Delivery, Return, Store, Product, Supplier]}
 OPERATIONS_TABLES = {"fact_inventory", "fact_deliveries", "dim_store", "dim_product", "dim_supplier"}
-FUNCTIONS = {"SUM", "AVG", "COUNT", "MIN", "MAX", "ROUND", "NULLIF", "COALESCE", "SUBSTRING", "ABS", "CAST"}
+FUNCTIONS = {"SUM", "AVG", "COUNT", "MIN", "MAX", "LEAST", "GREATEST", "ROUND", "NULLIF", "COALESCE", "SUBSTRING", "ABS", "CAST", "AND", "OR"}
 
 
 def table_access(user: Principal) -> set[str]:
@@ -42,6 +47,15 @@ def validate_sql(sql: str, user: Principal) -> tuple[str, set[str]]:
 
 def execute_sql(session, user: Principal, sql: str, row_limit=500) -> dict:
     safe, tables = validate_sql(sql, user)
+    if ReadSession:
+        with ReadSession() as reader:
+            reader.execute(text("SELECT set_config('meridian.region', :region, true)"), {"region": user.region or "__all__"})
+            reader.execute(text("SET LOCAL statement_timeout = '5s'"))
+            return _execute_snapshot(reader, user, safe, tables, row_limit)
+    return _execute_snapshot(session, user, safe, tables, row_limit)
+
+
+def _execute_snapshot(session, user, safe, tables, row_limit):
     start = time.perf_counter()
     db = sqlite3.connect(":memory:")
     try:

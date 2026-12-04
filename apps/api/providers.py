@@ -1,6 +1,9 @@
 """Providers only propose typed plans; they cannot execute code or change authority."""
 import asyncio
 import json
+import re
+import calendar
+from datetime import date
 from typing import Literal
 
 import httpx
@@ -29,7 +32,21 @@ def deterministic_plan(question: str) -> Plan:
         intent = "revenue"
     if any(word in question for word in ["mars", "competitor", "apple's", "stock price", "marketing roi", "customer satisfaction"]):
         intent = "unknown"
-    return Plan(intent=intent, region=region, retrieve=(intent in {"supplier", "document", "returns"} or "why" in question or "investigat" in question))
+    plan = Plan(intent=intent, region=region, retrieve=(intent in {"supplier", "document", "returns"} or "why" in question or "investigat" in question))
+    dates = re.findall(r"\b\d{4}-\d{2}-\d{2}\b", question)
+    if dates:
+        plan.start, plan.end = dates[0], dates[-1]
+    else:
+        years = re.findall(r"\b20\d{2}\b", question)
+        months = [i for i in range(1, 13) if calendar.month_name[i].lower() in question]
+        if years:
+            year = int(years[-1])
+            if months:
+                plan.start = date(year, min(months), 1).isoformat()
+                plan.end = date(year, max(months), calendar.monthrange(year, max(months))[1]).isoformat()
+            else:
+                plan.start, plan.end = f"{year}-01-01", f"{year}-12-31"
+    return plan
 
 
 async def make_plan(question: str) -> tuple[Plan, dict]:

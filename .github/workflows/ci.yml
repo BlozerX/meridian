@@ -33,3 +33,20 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+  compose-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: python -m scripts.configure
+      - run: docker compose up --build -d --wait
+      - run: docker compose exec -T api python -m scripts.smoke
+      - run: npm ci && npx playwright install --with-deps chromium && npm run test:e2e
+        working-directory: apps/web
+      - if: always()
+        run: docker compose down

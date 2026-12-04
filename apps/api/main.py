@@ -44,7 +44,7 @@ async def lifespan(app):
         await asyncio.gather(*tasks.values(), return_exceptions=True)
 
 
-app = FastAPI(title="Meridian", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Meridian", version="0.1.0", lifespan=lifespan, telemetry={"tracing": False, "logs": False, "metrics": False})
 app.add_middleware(CORSMiddleware, allow_origins=[settings().cors_origin], allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type"])
 
 

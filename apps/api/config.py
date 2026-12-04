@@ -6,6 +6,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     database_url: str = "sqlite:///./meridian.db"
+    readonly_database_url: str = ""
+    readonly_password: str = ""
     jwt_secret: str = ""
     demo_password: str = ""
     llm_provider: str = "deterministic"

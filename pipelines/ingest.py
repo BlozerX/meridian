@@ -5,7 +5,7 @@ from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 
 from apps.api.models import Delivery, Inventory, PipelineRun, Product, Return, Sale, Store, Supplier
@@ -58,7 +58,8 @@ def ingest(session, events: list[dict]) -> dict:
                 sale = session.get(Sale, event.sale_id)
                 if not sale or sale.region != event.region or sale.product_id != event.product_id:
                     raise ValueError("Return does not match sale")
-                if event.units > sale.units:
+                returned = session.scalar(select(func.coalesce(func.sum(Return.units), 0)).where(Return.sale_id == event.sale_id, Return.id != event.id))
+                if event.units + returned > sale.units:
                     raise ValueError("Returned units exceed sale")
             values = event.model_dump(mode="json", exclude={"kind"})
             values = {c.name: values[c.name] for c in model.__table__.columns}

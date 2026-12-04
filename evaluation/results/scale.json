@@ -1,0 +1,17 @@
+{
+  "profile": "full",
+  "seed": 42,
+  "counts": {
+    "fact_sales": 1054067,
+    "fact_inventory": 1059950,
+    "fact_deliveries": 211990,
+    "fact_returns": 28753,
+    "dim_store": 240,
+    "dim_product": 1200,
+    "dim_supplier": 60
+  },
+  "generation_seconds": 30.327907899976708,
+  "sales_generated_per_second": 34755.67795432436,
+  "database_bytes": 329547776,
+  "interpretation": "Local bulk synthetic generation throughput; not transactional ingestion or distributed query performance."
+}

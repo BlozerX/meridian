@@ -1,5 +1,6 @@
 import asyncio
 import math
+import re
 import time
 from datetime import date
 from typing import TypedDict
@@ -10,7 +11,9 @@ from apps.api.analytics import anomalies, compare_periods, forecast
 from apps.api.metrics import METRICS
 from apps.api.models import Session
 from apps.api.providers import Plan, make_plan
-from apps.api.retrieval import search
+from apps.api.retrieval import search, allowed_documents
+from apps.api.models import Chunk
+from sqlalchemy import select
 from apps.api.security import Principal
 from apps.api.sql import execute_sql
 
@@ -59,12 +62,14 @@ def query_specs(plan):
         specs.append(("inventory", f"SELECT SUBSTR(date,1,7) AS period, COUNT(*) AS snapshots, SUM(lost_units) AS lost_units, {METRICS['stockout_rate']['formula']} AS stockout_rate FROM fact_inventory WHERE {where} GROUP BY SUBSTR(date,1,7) ORDER BY period"))
         specs.append(("lost_sales", f"SELECT SUM(i.lost_units * p.price) AS estimated_lost_sales FROM fact_inventory i JOIN dim_product p ON i.product_id=p.id WHERE {scope(plan, 'i.date')}"))
     if intent in {"supplier", "revenue"}:
-        specs.append(("deliveries", f"SELECT supplier_id, COUNT(*) AS deliveries, AVG(late_days) AS mean_late_days, {METRICS['supplier_on_time_rate']['formula']} AS on_time_rate, SUM(CASE WHEN late_days > 3 THEN order_value * MIN((late_days-3)*0.01,0.10) ELSE 0 END) AS potential_credit FROM fact_deliveries WHERE {where} GROUP BY supplier_id ORDER BY mean_late_days DESC"))
+        specs.append(("deliveries", f"SELECT supplier_id, COUNT(*) AS deliveries, AVG(late_days) AS mean_late_days, {METRICS['supplier_on_time_rate']['formula']} AS on_time_rate FROM fact_deliveries WHERE {where} GROUP BY supplier_id ORDER BY mean_late_days DESC"))
+        if intent == "supplier":
+            specs.append(("credit_basis", f"SELECT supplier_id, late_days, SUM(order_value) AS order_value FROM fact_deliveries WHERE {where} GROUP BY supplier_id, late_days ORDER BY supplier_id, late_days"))
     if intent == "returns":
         specs.append(("returns", f"SELECT SUBSTR(date,1,7) AS period, SUM(units) AS returned_units FROM fact_returns WHERE {where} GROUP BY SUBSTR(date,1,7) ORDER BY period"))
     if intent == "forecast":
-        region = f" WHERE region = '{plan['region']}'" if plan["region"] else ""
-        specs.append(("daily_units", f"SELECT date, SUM(units) AS units FROM fact_sales{region} GROUP BY date ORDER BY date DESC LIMIT 180"))
+        region = f" AND region = '{plan['region']}'" if plan["region"] else ""
+        specs.append(("daily_units", f"SELECT date, SUM(units) AS units FROM fact_sales WHERE date <= '{plan['end']}'{region} GROUP BY date ORDER BY date DESC LIMIT 180"))
     return specs
 
 
@@ -86,6 +91,15 @@ def retrieval(state: State):
         query += " delivery agreement grace credit percent order value"
     with Session() as session:
         citations = search(session, user, query)
+        if state["plan"]["intent"] == "supplier":
+            suppliers = {int(row["supplier_id"]) for e in state.get("evidence", []) if e["id"] == "deliveries" for row in e["rows"]}
+            # Exact agreement lookup supplements hybrid discovery for each observed supplier.
+            titles = {f"Supplier {supplier:03} delivery agreement" for supplier in suppliers}
+            for doc in allowed_documents(session, user):
+                if doc.title in titles:
+                    chunk = session.scalars(select(Chunk).where(Chunk.document_id == doc.id).order_by(Chunk.ordinal)).first()
+                    if chunk and chunk.id not in {c["chunk_id"] for c in citations}:
+                        citations.append({"chunk_id": chunk.id, "document_id": doc.id, "title": doc.title, "version": doc.version, "text": chunk.text, "source": f"/documents/{doc.id}", "untrusted": True})
     return {"citations": citations}
 
 
@@ -100,6 +114,24 @@ def analytical(state: State):
     if "returns" in rows:
         sales = {r["period"]: r["units"] for r in rows["monthly_sales"]}
         analysis["return_rates"] = [{**r, "rate": r["returned_units"] / sales[r["period"]] if sales.get(r["period"]) else None} for r in rows["returns"]]
+    if "credit_basis" in rows:
+        credits = []
+        for citation in state.get("citations", []):
+            supplier = re.fullmatch(r"Supplier (\d+) delivery agreement", citation["title"])
+            terms = re.search(r"more than (\d+) days late.*?of (\d+) percent.*?capped at (\d+) percent", citation["text"])
+            effective = re.search(r"Effective 1 January (\d{4}) through 31 December (\d{4})", citation["text"])
+            if not supplier or not terms or not effective:
+                continue
+            if not (f"{effective[1]}-01-01" <= state["plan"]["start"] <= state["plan"]["end"] <= f"{effective[2]}-12-31"):
+                continue
+            supplier_id = int(supplier[1])
+            grace, rate, cap = map(int, terms.groups())
+            if not (0 <= grace <= 365 and 0 <= rate <= cap <= 100):
+                continue
+            basis = [r for r in rows["credit_basis"] if int(r["supplier_id"]) == supplier_id]
+            value = sum(r["order_value"] * min(max(r["late_days"] - grace, 0) * rate / 100, cap / 100) for r in basis)
+            credits.append({"supplier_id": supplier_id, "potential_credit": round(value, 2), "grace_days": grace, "daily_rate": rate / 100, "cap": cap / 100, "citations": ["sql:credit_basis", citation["chunk_id"]]})
+        analysis["potential_credits"] = credits
     return {"analysis": analysis}
 
 
@@ -119,9 +151,14 @@ def verification(state: State):
         source = next(e for e in state["evidence"] if e["id"] == "monthly_sales")["rows"]
         if not math.isclose(comparison["change"], source[-1]["revenue"] - source[-2]["revenue"], abs_tol=.01):
             issues.append("Period change reconciliation failed")
-    if state["plan"]["intent"] == "supplier" and not any("grace" in c["text"].lower() and "1 percent" in c["text"].lower() for c in state.get("citations", [])):
-        issues.append("Contractual credit conditions were not retrieved; do not treat computed credit as applicable")
-    has_evidence = any(e["rows"] for e in state.get("evidence", [])) or bool(state.get("citations"))
+    if state["plan"]["intent"] == "supplier":
+        suppliers = {int(r["supplier_id"]) for e in state.get("evidence", []) if e["id"] == "deliveries" for r in e["rows"]}
+        credited = {r["supplier_id"] for r in state.get("analysis", {}).get("potential_credits", [])}
+        if not suppliers or not suppliers <= credited:
+            issues.append("A current parseable agreement is missing for at least one supplier; credit applicability is unverified")
+    has_evidence = any(any(any(isinstance(value, (float, int)) and value != 0 for value in row.values()) for row in e["rows"]) for e in state.get("evidence", []))
+    if state["plan"]["intent"] == "document":
+        has_evidence = bool(state.get("citations"))
     return {"verified": bool(has_evidence and not issues), "issues": issues}
 
 
@@ -148,6 +185,8 @@ def reporting(state: State):
                     findings.append({"text": text, "citations": [evidence["citation"]]})
         for citation in state.get("citations", [])[:3]:
             findings.append({"text": citation["text"], "citations": [citation["chunk_id"]], "kind": "source excerpt (untrusted document content)"})
+        for credit in state.get("analysis", {}).get("potential_credits", []):
+            findings.append({"text": f"Supplier {credit['supplier_id']}: potential service credit INR {credit['potential_credit']:,.2f}, using {credit['grace_days']} grace days, {credit['daily_rate']:.0%} per extra late day and a {credit['cap']:.0%} cap. Procurement must assess exclusions and disputed dates before claiming.", "citations": credit["citations"]})
     return {"report": {"title": "Investigation report", "status": "verified" if verified else "insufficient_evidence", "scope": state["plan"].get("region") or "Authorized enterprise", "period": [state["plan"]["start"], state["plan"]["end"]], "summary": "Computed warehouse results and retrieved source excerpts are shown below." if verified else "There is insufficient authorized evidence to answer this question reliably.", "findings": findings, "recommendations": ["Review replenishment and supplier service levels against the evidence before taking action."] if verified and state["plan"]["intent"] in {"revenue", "supplier", "inventory"} else [], "limitations": ["All business data is synthetic.", "Associations do not establish causation.", "Offline planner supports a bounded intent vocabulary; default period is September–October 2025.", *state.get("issues", [])], "analysis": state.get("analysis", {}), "usage": state.get("usage", {})}}
 
 
