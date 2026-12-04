@@ -24,7 +24,7 @@ Description: **Evidence-backed enterprise investigations with LangGraph, governe
 
 Topics: `agentic-ai`, `langgraph`, `fastapi`, `nextjs`, `postgresql`, `pgvector`, `rag`, `hybrid-search`, `data-engineering`, `synthetic-data`, `evaluation`, `rbac`.
 
-No repository has been pushed or published.
+Published repository: [BlozerX/meridian](https://github.com/BlozerX/meridian). The default branch is `main`; `codex/meridian-implementation` retains the implementation branch. Original milestone commit timestamps are preserved.
 
 ## Four-minute demonstration script
 

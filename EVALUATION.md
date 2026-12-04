@@ -42,4 +42,4 @@ Only dense-versus-hybrid retrieval has been compared under matching conditions. 
 
 Verification is an invariant boundary, not a demonstrated statistical improvement in model accuracy. Simpler deterministic workflows may be preferable for fixed questions. More agents add latency and failure paths without necessarily adding information.
 
-`scripts.smoke` exercises real Compose HTTP workflows, persisted vectors and reader privileges. Playwright uses the real API and generates actual screenshots. CI definitions exist; no remote GitHub Actions run is claimed.
+`scripts.smoke` exercises real Compose HTTP workflows, persisted vectors and reader privileges. Playwright uses the real API and generates actual screenshots. Publication triggers [GitHub Actions](https://github.com/BlozerX/meridian/actions); consult the run for the exact commit rather than assuming local results guarantee remote success.

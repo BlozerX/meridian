@@ -25,7 +25,7 @@ Verified 5 December 2026. This is a working vertical slice; the full enterprise 
 - [ ] OpenAI-compatible/Ollama planning: implemented adapter, no live evaluation or calibrated pricing.
 - [ ] Sentence Transformers: optional adapter, no downloaded weights or learned-vector benchmark.
 - [ ] Correlation: helper exists, not routed in the product or extensively validated.
-- [ ] CI definitions: present, no remote GitHub Actions run or repository publication.
+- [x] Repository published at https://github.com/BlozerX/meridian with milestone history and GitHub Actions enabled. Remote run status is available on the Actions page.
 
 ## Still incomplete from the original brief
 
