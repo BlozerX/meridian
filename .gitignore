@@ -12,3 +12,4 @@ test-results/
 playwright-report/
 *.egg-info/
 coverage/
+*.tsbuildinfo

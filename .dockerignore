@@ -1,0 +1,9 @@
+.git
+.venv
+.env
+*.db
+data/generated
+apps/web/node_modules
+apps/web/.next
+tests
+evaluation/results
