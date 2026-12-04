@@ -4,6 +4,7 @@ __pycache__/
 .ruff_cache/
 .env
 *.db
+*.db-*
 *.duckdb
 data/generated/
 node_modules/

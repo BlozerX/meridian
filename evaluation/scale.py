@@ -1,4 +1,5 @@
 """Measure the full synthetic profile independently from the serving database."""
+
 import json
 import tempfile
 import time
@@ -18,11 +19,22 @@ def main():
         with Session(engine) as session:
             generate(session, size="full", seed=42)
             duration = time.perf_counter() - started
-            counts = {model.__tablename__: session.scalar(select(func.count()).select_from(model)) for model in [Sale, Inventory, Delivery, Return, Store, Product, Supplier]}
+            counts = {
+                model.__tablename__: session.scalar(select(func.count()).select_from(model))
+                for model in [Sale, Inventory, Delivery, Return, Store, Product, Supplier]
+            }
         size = (Path(directory) / "scale.db").stat().st_size
         engine.dispose()
     assert counts["fact_sales"] >= 1_000_000
-    result = {"profile": "full", "seed": 42, "counts": counts, "generation_seconds": duration, "sales_generated_per_second": counts["fact_sales"] / duration, "database_bytes": size, "interpretation": "Local bulk synthetic generation throughput; not transactional ingestion or distributed query performance."}
+    result = {
+        "profile": "full",
+        "seed": 42,
+        "counts": counts,
+        "generation_seconds": duration,
+        "sales_generated_per_second": counts["fact_sales"] / duration,
+        "database_bytes": size,
+        "interpretation": "Local bulk synthetic generation throughput; not transactional ingestion or distributed query performance.",
+    }
     Path("evaluation/results/scale.json").write_text(json.dumps(result, indent=2))
     print(json.dumps(result, indent=2))
 

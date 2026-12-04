@@ -1,4 +1,5 @@
 """Initial warehouse and application metadata."""
+
 from alembic import op
 from apps.api.models import Base
 

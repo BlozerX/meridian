@@ -2,6 +2,7 @@
 .venv
 .env
 *.db
+*.db-*
 data/generated
 apps/web/node_modules
 apps/web/.next

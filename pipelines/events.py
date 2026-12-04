@@ -15,13 +15,34 @@ def produce(session, batch: str, count: int = 100, seed: int = 1, kind: str = "s
     for i in range(count):
         store, product = rng.choice(stores), rng.choice(products)
         units = rng.randint(1, 5)
-        common = {"kind": kind, "id": f"{batch}-{i}", "date": date.today().isoformat(), "region": store.region}
+        common = {
+            "kind": kind,
+            "id": f"{batch}-{i}",
+            "date": date.today().isoformat(),
+            "region": store.region,
+        }
         if kind == "sales":
-            common.update(store_id=store.id, product_id=product.id, units=units, revenue=round(units * product.price, 2), cost=round(units * product.cost, 2))
+            common.update(
+                store_id=store.id,
+                product_id=product.id,
+                units=units,
+                revenue=round(units * product.price, 2),
+                cost=round(units * product.cost, 2),
+            )
         elif kind == "inventory":
-            common.update(store_id=store.id, product_id=product.id, on_hand=rng.randint(0, 20), demand=units, lost_units=0)
+            common.update(
+                store_id=store.id,
+                product_id=product.id,
+                on_hand=rng.randint(0, 20),
+                demand=units,
+                lost_units=0,
+            )
         elif kind == "deliveries":
-            common.update(supplier_id=product.supplier_id, late_days=rng.randint(0, 10), order_value=round(product.cost * units * 5, 2))
+            common.update(
+                supplier_id=product.supplier_id,
+                late_days=rng.randint(0, 10),
+                order_value=round(product.cost * units * 5, 2),
+            )
         elif kind == "returns":
             sale = session.scalars(select(Sale).order_by(Sale.id).offset(i).limit(1)).first()
             if not sale:

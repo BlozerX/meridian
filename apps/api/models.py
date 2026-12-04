@@ -45,7 +45,10 @@ class Product(Base):
 
 class Sale(Base):
     __tablename__ = "fact_sales"
-    __table_args__ = (CheckConstraint("units > 0 AND revenue >= 0 AND cost >= 0"), Index("ix_sales_region_date", "region", "date"))
+    __table_args__ = (
+        CheckConstraint("units > 0 AND revenue >= 0 AND cost >= 0"),
+        Index("ix_sales_region_date", "region", "date"),
+    )
     id: Mapped[str] = mapped_column(String, primary_key=True)
     date: Mapped[str] = mapped_column(String, index=True)
     region: Mapped[str] = mapped_column(ForeignKey("dim_region.id"))
@@ -154,7 +157,9 @@ class Audit(Base):
 
 
 def make_engine(url: str):
-    engine = create_engine(url, connect_args={"check_same_thread": False} if url.startswith("sqlite") else {}, pool_pre_ping=True)
+    engine = create_engine(
+        url, connect_args={"check_same_thread": False} if url.startswith("sqlite") else {}, pool_pre_ping=True
+    )
     if url.startswith("sqlite"):
         from sqlalchemy import event
 
@@ -162,6 +167,7 @@ def make_engine(url: str):
         def sqlite_options(connection, _):
             connection.execute("PRAGMA foreign_keys=ON")
             connection.execute("PRAGMA journal_mode=WAL")
+
     return engine
 
 

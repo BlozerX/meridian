@@ -44,8 +44,18 @@ async def lifespan(app):
         await asyncio.gather(*tasks.values(), return_exceptions=True)
 
 
-app = FastAPI(title="Meridian", version="0.1.0", lifespan=lifespan, telemetry={"tracing": False, "logs": False, "metrics": False})
-app.add_middleware(CORSMiddleware, allow_origins=[settings().cors_origin], allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type"])
+app = FastAPI(
+    title="Meridian",
+    version="0.1.0",
+    lifespan=lifespan,
+    telemetry={"tracing": False, "logs": False, "metrics": False},
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[settings().cors_origin],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
+)
 
 
 @app.middleware("http")
@@ -58,12 +68,22 @@ async def request_logging(request: Request, call_next):
         queue.popleft()
     if len(queue) >= 120:
         from fastapi.responses import JSONResponse
+
         return JSONResponse({"detail": "Rate limit exceeded"}, status_code=429)
     queue.append(now)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Cache-Control"] = "no-store"
-    log.info(json.dumps({"event": "request", "path": request.url.path, "status": response.status_code, "duration_ms": round((time.perf_counter() - started) * 1000, 2)}))
+    log.info(
+        json.dumps(
+            {
+                "event": "request",
+                "path": request.url.path,
+                "status": response.status_code,
+                "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+            }
+        )
+    )
     return response
 
 
@@ -106,7 +126,11 @@ def login(body: Login):
         token = issue_token(user)
         session.add(Audit(user_id=user.id, action="login", resource="session"))
         session.commit()
-        return {"access_token": token, "token_type": "bearer", "user": {"id": user.id, "role": user.role, "region": user.region}}
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "user": {"id": user.id, "role": user.role, "region": user.region},
+        }
 
 
 @app.get("/me")
@@ -148,13 +172,26 @@ def query(body: Query, user: Principal = Depends(current_user)):
 
 @app.get("/schema")
 def schema(user: Principal = Depends(current_user)):
-    return {name: [{"name": c.name, "type": str(c.type)} for c in TABLES[name].__table__.columns] for name in sorted(table_access(user))}
+    return {
+        name: [{"name": c.name, "type": str(c.type)} for c in TABLES[name].__table__.columns]
+        for name in sorted(table_access(user))
+    }
 
 
 @app.get("/documents")
 def documents(user: Principal = Depends(current_user)):
     with Session() as session:
-        return [{"id": d.id, "title": d.title, "version": d.version, "department": d.department, "region": d.region, "created_at": d.created_at} for d in allowed_documents(session, user)]
+        return [
+            {
+                "id": d.id,
+                "title": d.title,
+                "version": d.version,
+                "department": d.department,
+                "region": d.region,
+                "created_at": d.created_at,
+            }
+            for d in allowed_documents(session, user)
+        ]
 
 
 @app.get("/documents/search")
@@ -175,14 +212,27 @@ def document(document_id: str, user: Principal = Depends(current_user)):
 
 
 @app.post("/documents")
-async def upload_document(file: UploadFile = File(), department: str = Form("public"), region: str = Form(""), user: Principal = Depends(administrator)):
-    if department not in {"public", "operations", "finance"} or region not in {"", "South India", "North India", "Europe", "North America"}:
+async def upload_document(
+    file: UploadFile = File(),
+    department: str = Form("public"),
+    region: str = Form(""),
+    user: Principal = Depends(administrator),
+):
+    if department not in {"public", "operations", "finance"} or region not in {
+        "",
+        "South India",
+        "North India",
+        "Europe",
+        "North America",
+    }:
         raise HTTPException(400, "Invalid document permissions")
     content = await file.read(5_000_001)
     try:
         body = parse_document(file.filename or "", content)
         with Session() as session:
-            doc = index_document(session, (file.filename or "document")[:200], body, department, region or None)
+            doc = index_document(
+                session, (file.filename or "document")[:200], body, department, region or None
+            )
             result = {"id": doc.id, "version": doc.version}
         audit(user, "document_indexed", result["id"])
         return result
@@ -212,6 +262,7 @@ async def execute_job(identifier, question, user):
             job.state = {k: v for k, v in state.items() if k != "user"}
             session.commit()
         await asyncio.sleep(0)
+
     try:
         state = await run_investigation(question, user, emit=emit)
         with Session() as session:
@@ -226,11 +277,19 @@ async def execute_job(identifier, question, user):
             job.status = "cancelled"
             session.commit()
     except Exception as exc:
-        log.error(json.dumps({"event": "investigation_failed", "id": identifier, "error_class": type(exc).__name__}))
+        log.error(
+            json.dumps({"event": "investigation_failed", "id": identifier, "error_class": type(exc).__name__})
+        )
         with Session() as session:
             job = session.get(Investigation, identifier)
             job.status = "failed"
-            job.events = [*job.events, {"node": "error", "summary": "Investigation could not complete. Retry or contact an administrator."}]
+            job.events = [
+                *job.events,
+                {
+                    "node": "error",
+                    "summary": "Investigation could not complete. Retry or contact an administrator.",
+                },
+            ]
             session.commit()
     finally:
         tasks.pop(identifier, None)
@@ -239,7 +298,11 @@ async def execute_job(identifier, question, user):
 @app.post("/investigations", status_code=202)
 async def investigate(body: Question, user: Principal = Depends(current_user)):
     with Session() as session:
-        running = session.scalar(select(func.count()).select_from(Investigation).where(Investigation.user_id == user.id, Investigation.status == "running"))
+        running = session.scalar(
+            select(func.count())
+            .select_from(Investigation)
+            .where(Investigation.user_id == user.id, Investigation.status == "running")
+        )
         if running >= 2:
             raise HTTPException(429, "At most two investigations may run per user")
         question = body.question
@@ -247,7 +310,17 @@ async def investigate(body: Question, user: Principal = Depends(current_user)):
             parent = owned(session, body.parent_id, user)
             question = f"Previous question: {parent.question[:1500]}\nFollow-up: {question}"
         identifier = str(uuid.uuid4())
-        session.add(Investigation(id=identifier, user_id=user.id, question=body.question, parent_id=body.parent_id, status="running", state={}, events=[]))
+        session.add(
+            Investigation(
+                id=identifier,
+                user_id=user.id,
+                question=body.question,
+                parent_id=body.parent_id,
+                status="running",
+                state={},
+                events=[],
+            )
+        )
         session.commit()
     audit(user, "investigation_created", identifier)
     tasks[identifier] = asyncio.create_task(execute_job(identifier, question, user))
@@ -257,20 +330,35 @@ async def investigate(body: Question, user: Principal = Depends(current_user)):
 @app.get("/investigations")
 def history(user: Principal = Depends(current_user)):
     with Session() as session:
-        return [{"id": j.id, "question": j.question, "status": j.status, "created_at": j.created_at} for j in session.scalars(select(Investigation).where(Investigation.user_id == user.id).order_by(Investigation.created_at.desc()).limit(50))]
+        return [
+            {"id": j.id, "question": j.question, "status": j.status, "created_at": j.created_at}
+            for j in session.scalars(
+                select(Investigation)
+                .where(Investigation.user_id == user.id)
+                .order_by(Investigation.created_at.desc())
+                .limit(50)
+            )
+        ]
 
 
 @app.get("/investigations/{identifier}")
 def get_investigation(identifier: str, user: Principal = Depends(current_user)):
     with Session() as session:
         job = owned(session, identifier, user)
-        return {"id": job.id, "question": job.question, "status": job.status, "state": job.state, "events": job.events}
+        return {
+            "id": job.id,
+            "question": job.question,
+            "status": job.status,
+            "state": job.state,
+            "events": job.events,
+        }
 
 
 @app.get("/investigations/{identifier}/events")
 async def events(identifier: str, request: Request, user: Principal = Depends(current_user)):
     with Session() as session:
         owned(session, identifier, user)
+
     async def stream():
         sent = 0
         while not await request.is_disconnected():
@@ -283,7 +371,8 @@ async def events(identifier: str, request: Request, user: Principal = Depends(cu
                     yield f"event: done\ndata: {json.dumps({'status': job.status})}\n\n"
                     break
             yield ": heartbeat\n\n"
-            await asyncio.sleep(.2)
+            await asyncio.sleep(0.2)
+
     return StreamingResponse(stream(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
 
 
@@ -302,7 +391,10 @@ async def cancel(identifier: str, user: Principal = Depends(current_user)):
 @app.get("/pipelines")
 def pipelines(user: Principal = Depends(administrator)):
     with Session() as session:
-        return [{c.name: getattr(run, c.name) for c in PipelineRun.__table__.columns} for run in session.scalars(select(PipelineRun).order_by(PipelineRun.started_at.desc()).limit(50))]
+        return [
+            {c.name: getattr(run, c.name) for c in PipelineRun.__table__.columns}
+            for run in session.scalars(select(PipelineRun).order_by(PipelineRun.started_at.desc()).limit(50))
+        ]
 
 
 class Batch(BaseModel):
@@ -321,5 +413,22 @@ def ingest_events(body: Batch, user: Principal = Depends(administrator)):
 def observability(user: Principal = Depends(current_user)):
     with Session() as session:
         jobs = session.scalars(select(Investigation).where(Investigation.user_id == user.id)).all()
-    latencies = sorted(j.events[-1]["elapsed_ms"] for j in jobs if j.status == "completed" and j.events and "elapsed_ms" in j.events[-1])
-    return {"investigations": len(jobs), "completed": sum(j.status == "completed" for j in jobs), "failed": sum(j.status == "failed" for j in jobs), "median_latency_ms": latencies[len(latencies)//2] if latencies else None, "p95_latency_ms": latencies[min(len(latencies)-1, int(len(latencies)*.95))] if latencies else None, "tokens": sum((j.state.get("usage", {}).get("tokens") or 0) for j in jobs), "retrieval_quality": None, "grounded_answer_accuracy": None, "provider": settings().llm_provider, "embedding_provider": settings().embedding_provider}
+    latencies = sorted(
+        j.events[-1]["elapsed_ms"]
+        for j in jobs
+        if j.status == "completed" and j.events and "elapsed_ms" in j.events[-1]
+    )
+    return {
+        "investigations": len(jobs),
+        "completed": sum(j.status == "completed" for j in jobs),
+        "failed": sum(j.status == "failed" for j in jobs),
+        "median_latency_ms": latencies[len(latencies) // 2] if latencies else None,
+        "p95_latency_ms": latencies[min(len(latencies) - 1, int(len(latencies) * 0.95))]
+        if latencies
+        else None,
+        "tokens": sum((j.state.get("usage", {}).get("tokens") or 0) for j in jobs),
+        "retrieval_quality": None,
+        "grounded_answer_accuracy": None,
+        "provider": settings().llm_provider,
+        "embedding_provider": settings().embedding_provider,
+    }

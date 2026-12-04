@@ -1,4 +1,5 @@
 """Transactional, idempotent event ingestion with durable rejection records."""
+
 import time
 import uuid
 from datetime import date
@@ -58,7 +59,11 @@ def ingest(session, events: list[dict]) -> dict:
                 sale = session.get(Sale, event.sale_id)
                 if not sale or sale.region != event.region or sale.product_id != event.product_id:
                     raise ValueError("Return does not match sale")
-                returned = session.scalar(select(func.coalesce(func.sum(Return.units), 0)).where(Return.sale_id == event.sale_id, Return.id != event.id))
+                returned = session.scalar(
+                    select(func.coalesce(func.sum(Return.units), 0)).where(
+                        Return.sale_id == event.sale_id, Return.id != event.id
+                    )
+                )
                 if event.units + returned > sale.units:
                     raise ValueError("Returned units exceed sale")
             values = event.model_dump(mode="json", exclude={"kind"})
@@ -77,7 +82,16 @@ def ingest(session, events: list[dict]) -> dict:
         except (ValidationError, ValueError, IntegrityError) as exc:
             errors.append({"id": str(raw.get("id", "unknown"))[:120], "error": type(exc).__name__})
     elapsed = (time.perf_counter() - start) * 1000
-    result = {"id": str(uuid.uuid4()), "status": "partial" if errors else "succeeded", "processed": processed, "duplicates": duplicates, "failed": len(errors), "duration_ms": elapsed, "watermark": watermark, "errors": errors}
+    result = {
+        "id": str(uuid.uuid4()),
+        "status": "partial" if errors else "succeeded",
+        "processed": processed,
+        "duplicates": duplicates,
+        "failed": len(errors),
+        "duration_ms": elapsed,
+        "watermark": watermark,
+        "errors": errors,
+    }
     session.add(PipelineRun(**result))
     session.commit()
     return result

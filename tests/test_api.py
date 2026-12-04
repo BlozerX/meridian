@@ -22,13 +22,20 @@ def test_auth_and_admin_boundary(client):
     assert client.post("/auth/login", json={"username": "south", "password": "wrong"}).status_code == 401
     headers = token(client)
     assert client.get("/pipelines", headers=headers).status_code == 403
-    rows = client.post("/query", headers=headers, json={"sql": "SELECT DISTINCT region FROM fact_sales"}).json()["rows"]
+    rows = client.post(
+        "/query", headers=headers, json={"sql": "SELECT DISTINCT region FROM fact_sales"}
+    ).json()["rows"]
     assert rows == [{"region": "South India"}]
 
 
 def test_document_ingestion_and_retrieval(client):
     headers = token(client, "admin")
-    response = client.post("/documents", headers=headers, files={"file": ("test.md", b"Unique approved procurement guideline", "text/markdown")}, data={"department": "operations", "region": "North India"})
+    response = client.post(
+        "/documents",
+        headers=headers,
+        files={"file": ("test.md", b"Unique approved procurement guideline", "text/markdown")},
+        data={"department": "operations", "region": "North India"},
+    )
     assert response.status_code == 200
     identifier = response.json()["id"]
     assert client.get("/documents/" + identifier, headers=token(client)).status_code == 404
@@ -37,7 +44,9 @@ def test_document_ingestion_and_retrieval(client):
 
 def test_investigation_ownership_and_stream(client):
     headers = token(client)
-    response = client.post("/investigations", headers=headers, json={"question": "Why did South India revenue decline?"})
+    response = client.post(
+        "/investigations", headers=headers, json={"question": "Why did South India revenue decline?"}
+    )
     assert response.status_code == 202
     identifier = response.json()["id"]
     stream = client.get(f"/investigations/{identifier}/events", headers=headers)

@@ -1,4 +1,5 @@
 """Permission-first hybrid retrieval. Hash vectors are an offline test baseline."""
+
 import hashlib
 import io
 import re
@@ -18,6 +19,7 @@ from apps.api.security import Principal
 def encoder():
     if settings().embedding_provider == "sentence-transformers":
         from sentence_transformers import SentenceTransformer
+
         return SentenceTransformer(settings().embedding_model)
     return HashingVectorizer(n_features=384, alternate_sign=False, norm="l2")
 
@@ -64,23 +66,38 @@ def parse_document(filename: str, content: bytes) -> str:
 
 def index_document(session, title: str, body: str, department="public", region=None) -> Document:
     digest = hashlib.sha256(body.encode()).hexdigest()
-    previous = session.scalars(select(Document).where(Document.title == title, Document.department == department, Document.region == region).order_by(Document.version.desc())).first()
+    previous = session.scalars(
+        select(Document)
+        .where(Document.title == title, Document.department == department, Document.region == region)
+        .order_by(Document.version.desc())
+    ).first()
     if previous and previous.digest == digest:
         return previous
     version = previous.version + 1 if previous else 1
     doc_id = hashlib.sha256(f"{title}|{department}|{region}|{version}|{digest}".encode()).hexdigest()[:24]
-    doc = Document(id=doc_id, title=title, version=version, digest=digest, department=department, region=region, body=body)
+    doc = Document(
+        id=doc_id,
+        title=title,
+        version=version,
+        digest=digest,
+        department=department,
+        region=region,
+        body=body,
+    )
     session.add(doc)
     session.flush()
     words = body.split()
-    parts = [" ".join(words[i:i + 180]) for i in range(0, len(words), 140)]
+    parts = [" ".join(words[i : i + 180]) for i in range(0, len(words), 140)]
     vectors = embed(parts)
     for i, (part, vector) in enumerate(zip(parts, vectors, strict=True)):
         chunk_id = f"{doc_id}:{i}"
         session.add(Chunk(id=chunk_id, document_id=doc_id, ordinal=i, text=part, embedding=vector.tolist()))
         session.flush()
         if session.bind.dialect.name == "postgresql":
-            session.execute(text("UPDATE chunks SET vector_embedding = CAST(:vector AS vector) WHERE id = :id"), {"vector": str(vector.tolist()), "id": chunk_id})
+            session.execute(
+                text("UPDATE chunks SET vector_embedding = CAST(:vector AS vector) WHERE id = :id"),
+                {"vector": str(vector.tolist()), "id": chunk_id},
+            )
     session.commit()
     return doc
 
@@ -94,7 +111,9 @@ def search(session, user: Principal, query: str, k=5, mode="hybrid") -> list[dic
         return []
     q_vector = embed([query])[0]
     if session.bind.dialect.name == "postgresql":
-        statement = text("SELECT id, 1 - (vector_embedding <=> CAST(:vector AS vector)) AS similarity FROM chunks WHERE document_id IN :ids ORDER BY vector_embedding <=> CAST(:vector AS vector)").bindparams(bindparam("ids", expanding=True))
+        statement = text(
+            "SELECT id, 1 - (vector_embedding <=> CAST(:vector AS vector)) AS similarity FROM chunks WHERE document_id IN :ids ORDER BY vector_embedding <=> CAST(:vector AS vector)"
+        ).bindparams(bindparam("ids", expanding=True))
         scores = dict(session.execute(statement, {"vector": str(q_vector.tolist()), "ids": list(docs)}).all())
         dense = np.array([scores.get(c.id) or 0 for c in chunks])
     else:
@@ -114,5 +133,16 @@ def search(session, user: Principal, query: str, k=5, mode="hybrid") -> list[dic
         if ranks[index] <= 0:
             continue
         chunk, doc = chunks[index], docs[chunks[index].document_id]
-        result.append({"chunk_id": chunk.id, "document_id": doc.id, "title": doc.title, "version": doc.version, "text": chunk.text, "score": round(float(ranks[index]), 6), "source": f"/documents/{doc.id}", "untrusted": True})
+        result.append(
+            {
+                "chunk_id": chunk.id,
+                "document_id": doc.id,
+                "title": doc.title,
+                "version": doc.version,
+                "text": chunk.text,
+                "score": round(float(ranks[index]), 6),
+                "source": f"/documents/{doc.id}",
+                "untrusted": True,
+            }
+        )
     return result

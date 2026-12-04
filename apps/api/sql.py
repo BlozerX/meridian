@@ -1,4 +1,5 @@
 """Untrusted SQL runs on an ephemeral, authorized snapshot with no host access."""
+
 import sqlite3
 import time
 
@@ -12,11 +13,29 @@ from apps.api.security import Principal
 from apps.api.config import settings
 from apps.api.models import make_engine
 
-ReadSession = sessionmaker(make_engine(settings().readonly_database_url)) if settings().readonly_database_url else None
+ReadSession = (
+    sessionmaker(make_engine(settings().readonly_database_url)) if settings().readonly_database_url else None
+)
 
 TABLES = {m.__tablename__: m for m in [Sale, Inventory, Delivery, Return, Store, Product, Supplier]}
 OPERATIONS_TABLES = {"fact_inventory", "fact_deliveries", "dim_store", "dim_product", "dim_supplier"}
-FUNCTIONS = {"SUM", "AVG", "COUNT", "MIN", "MAX", "LEAST", "GREATEST", "ROUND", "NULLIF", "COALESCE", "SUBSTRING", "ABS", "CAST", "AND", "OR"}
+FUNCTIONS = {
+    "SUM",
+    "AVG",
+    "COUNT",
+    "MIN",
+    "MAX",
+    "LEAST",
+    "GREATEST",
+    "ROUND",
+    "NULLIF",
+    "COALESCE",
+    "SUBSTRING",
+    "ABS",
+    "CAST",
+    "AND",
+    "OR",
+}
 
 
 def table_access(user: Principal) -> set[str]:
@@ -30,7 +49,12 @@ def validate_sql(sql: str, user: Principal) -> tuple[str, set[str]]:
     if len(statements) != 1 or not isinstance(statements[0], exp.Select):
         raise ValueError("Exactly one SELECT is required")
     tree = statements[0]
-    if tree.find(exp.Into) or tree.find(exp.With) or tree.find(exp.Join) and any(j.args.get("kind") == "CROSS" for j in tree.find_all(exp.Join)):
+    if (
+        tree.find(exp.Into)
+        or tree.find(exp.With)
+        or tree.find(exp.Join)
+        and any(j.args.get("kind") == "CROSS" for j in tree.find_all(exp.Join))
+    ):
         raise ValueError("Unsupported query construct")
     tables = set()
     for table in tree.find_all(exp.Table):
@@ -49,7 +73,10 @@ def execute_sql(session, user: Principal, sql: str, row_limit=500) -> dict:
     safe, tables = validate_sql(sql, user)
     if ReadSession:
         with ReadSession() as reader:
-            reader.execute(text("SELECT set_config('meridian.region', :region, true)"), {"region": user.region or "__all__"})
+            reader.execute(
+                text("SELECT set_config('meridian.region', :region, true)"),
+                {"region": user.region or "__all__"},
+            )
             reader.execute(text("SET LOCAL statement_timeout = '5s'"))
             return _execute_snapshot(reader, user, safe, tables, row_limit)
     return _execute_snapshot(session, user, safe, tables, row_limit)
@@ -65,7 +92,9 @@ def _execute_snapshot(session, user, safe, tables, row_limit):
             if user.region and hasattr(model, "region"):
                 query = query.where(model.region == user.region)
             columns = list(model.__table__.columns)
-            definition = ", ".join(f'"{c.name}" {"REAL" if c.type.python_type in (float, int) else "TEXT"}' for c in columns)
+            definition = ", ".join(
+                f'"{c.name}" {"REAL" if c.type.python_type in (float, int) else "TEXT"}' for c in columns
+            )
             db.execute(f'CREATE TABLE "{name}" ({definition})')
             insert = f'INSERT INTO "{name}" VALUES ({",".join("?" for _ in columns)})'
             for partition in session.execute(query).partitions(5000):
@@ -77,6 +106,14 @@ def _execute_snapshot(session, user, safe, tables, row_limit):
         cursor = db.execute(safe)
         rows = cursor.fetchmany(row_limit + 1)
         names = [c[0] for c in cursor.description]
-        return {"sql": safe, "columns": names, "rows": [dict(zip(names, row, strict=True)) for row in rows[:row_limit]], "truncated": len(rows) > row_limit, "duration_ms": round((time.perf_counter() - start) * 1000, 2), "scope": user.region or "authorized enterprise", "source": "warehouse"}
+        return {
+            "sql": safe,
+            "columns": names,
+            "rows": [dict(zip(names, row, strict=True)) for row in rows[:row_limit]],
+            "truncated": len(rows) > row_limit,
+            "duration_ms": round((time.perf_counter() - start) * 1000, 2),
+            "scope": user.region or "authorized enterprise",
+            "source": "warehouse",
+        }
     finally:
         db.close()

@@ -1,4 +1,5 @@
 """Provision a SELECT-only role and fail-closed warehouse RLS for PostgreSQL."""
+
 from psycopg import sql
 from apps.api.config import settings
 from apps.api.models import engine
@@ -22,8 +23,18 @@ def provision_reader():
         for name, model in TABLES.items():
             cursor.execute(sql.SQL("GRANT SELECT ON {} TO meridian_reader").format(sql.Identifier(name)))
             if hasattr(model, "region"):
-                cursor.execute(sql.SQL("ALTER TABLE {} ENABLE ROW LEVEL SECURITY").format(sql.Identifier(name)))
-                cursor.execute(sql.SQL("ALTER TABLE {} FORCE ROW LEVEL SECURITY").format(sql.Identifier(name)))
-                cursor.execute(sql.SQL("DROP POLICY IF EXISTS meridian_scope ON {}").format(sql.Identifier(name)))
-                cursor.execute(sql.SQL("CREATE POLICY meridian_scope ON {} FOR SELECT TO meridian_reader USING (current_setting('meridian.region', true) = '__all__' OR region = current_setting('meridian.region', true))").format(sql.Identifier(name)))
+                cursor.execute(
+                    sql.SQL("ALTER TABLE {} ENABLE ROW LEVEL SECURITY").format(sql.Identifier(name))
+                )
+                cursor.execute(
+                    sql.SQL("ALTER TABLE {} FORCE ROW LEVEL SECURITY").format(sql.Identifier(name))
+                )
+                cursor.execute(
+                    sql.SQL("DROP POLICY IF EXISTS meridian_scope ON {}").format(sql.Identifier(name))
+                )
+                cursor.execute(
+                    sql.SQL(
+                        "CREATE POLICY meridian_scope ON {} FOR SELECT TO meridian_reader USING (current_setting('meridian.region', true) = '__all__' OR region = current_setting('meridian.region', true))"
+                    ).format(sql.Identifier(name))
+                )
         cursor.close()

@@ -31,10 +31,12 @@ def session(factory):
 @pytest.fixture
 def executive():
     from apps.api.security import Principal
+
     return Principal("executive", "executive", None, "executive")
 
 
 @pytest.fixture
 def south():
     from apps.api.security import Principal
+
     return Principal("south", "regional", "South India", "operations")
